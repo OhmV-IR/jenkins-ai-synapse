@@ -1,0 +1,8 @@
+<div>
+    Tools that change things outside the build, such as running commands, pushing, posting comments or triggering
+    builds, are marked as sensitive. In a build that runs as <code>SYSTEM</code>, which has full administrator rights,
+    the model could be talked into misusing them by untrusted content in the prompt (prompt injection), so they are
+    refused there unless this is ticked. Instead of ticking it, configure the
+    <a href="https://plugins.jenkins.io/authorize-project/">Authorize Project</a> plugin so that builds run as a limited
+    user. Off by default.
+</div>

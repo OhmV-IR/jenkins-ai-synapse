@@ -5,5 +5,11 @@
         <f:entry title="${%Maximum steps}" field="maxSteps">
             <f:number min="1" checkMethod="post" />
         </f:entry>
+        <f:entry title="${%Maximum tool output (characters)}" field="maxToolOutputChars">
+            <f:number min="1" default="50000" checkMethod="post" />
+        </f:entry>
+        <f:entry field="allowSensitiveToolsAsSystem">
+            <f:checkbox title="${%Allow sensitive tools in builds that run as SYSTEM}" />
+        </f:entry>
     </f:section>
 </j:jelly>

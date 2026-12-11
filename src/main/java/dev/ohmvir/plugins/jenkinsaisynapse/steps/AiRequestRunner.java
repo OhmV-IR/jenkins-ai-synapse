@@ -28,7 +28,11 @@ import dev.ohmvir.plugins.jenkinsaisynapse.api.output.TokenUtilizationContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.ToolCallContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.skills.ReadSkillFileTool;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.skills.SkillData;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.DefaultSecretMasker;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.GateResult;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.Tool;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.ToolCallGate;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.ToolContext;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.ToolRegistry;
 import dev.ohmvir.plugins.jenkinsaisynapse.configuration.PromptsConfiguration;
 import dev.ohmvir.plugins.jenkinsaisynapse.configuration.prompts.PromptConfiguration;
@@ -58,6 +62,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
 import lombok.Setter;
@@ -71,6 +77,8 @@ import org.springframework.security.core.Authentication;
  */
 @Setter
 public final class AiRequestRunner {
+    private static final Logger LOGGER = Logger.getLogger(AiRequestRunner.class.getName());
+
     /** How long to wait for the request thread to stop after cancelling it. */
     static final long SHUTDOWN_WAIT_SECONDS = 10;
 
@@ -114,12 +122,27 @@ public final class AiRequestRunner {
     private boolean quiet;
 
     /**
-     * Executes the request, logging progress to the listener, and records the conversation on the build.
+     * Executes the request without a workspace, launcher or node for the tools, see
+     * {@link #execute(Run, TaskListener, ToolContext.Builder)}.
      *
      * @throws AbortException if the request is invalid or fails
      * @throws InterruptedException if the build is aborted
      */
     public Result execute(@Nullable Run<?, ?> run, TaskListener listener) throws IOException, InterruptedException {
+        return execute(run, listener, ToolContext.builder());
+    }
+
+    /**
+     * Executes the request, logging progress to the listener, and records the conversation on the build.
+     *
+     * @param toolContext The parts of the build the tools may see that only the caller knows: the workspace,
+     *     launcher, node and environment. The run, listener, authentication, secret masker and conversation id are
+     *     set here.
+     * @throws AbortException if the request is invalid or fails
+     * @throws InterruptedException if the build is aborted
+     */
+    public Result execute(@Nullable Run<?, ?> run, TaskListener listener, ToolContext.Builder toolContext)
+            throws IOException, InterruptedException {
         ModelRequest request = buildRequest();
         RegisteredModel modelData = selectModel(request);
         PrintStream logger = listener.getLogger();
@@ -128,9 +151,18 @@ public final class AiRequestRunner {
         }
         ModelConversation conversation = ModelConversation.inMemory();
         conversation.setModelId(modelData.getModelId());
-        conversation.maskSecrets(secrets);
+        // Tools add the secrets they bind during the request, which the conversation then masks as well
+        DefaultSecretMasker masker = new DefaultSecretMasker(secrets);
+        conversation.maskSecrets(masker.getSecrets());
         request.setAssociatedConversation(conversation);
         Authentication toolAuthentication = getToolAuthentication(run);
+        ToolContext context = toolContext
+                .run(run)
+                .listener(listener)
+                .authentication(toolAuthentication)
+                .masker(masker)
+                .conversationId(conversation.getConversationId())
+                .build();
         boolean hasTools =
                 request.getAvailableTools().values().stream().anyMatch(tool -> !(tool instanceof ReadSkillFileTool));
         if (shouldWarnAboutSystemAuthentication(toolAuthentication, hasTools)) {
@@ -147,7 +179,7 @@ public final class AiRequestRunner {
         Future<ModelResponse> future = executor.submit(() -> request.executeOrThrow(
                 modelData,
                 requestListener,
-                (tool, toolCall) -> executeTool(tool, toolCall, toolAuthentication, listener)));
+                (tool, toolCall) -> executeTool(tool, toolCall, context, conversation, masker)));
         ModelResponse response;
         // Why the request failed, for the conversation that is recorded in the finally block
         String failure = null;
@@ -356,22 +388,69 @@ public final class AiRequestRunner {
         return Jenkins.getAuthentication2();
     }
 
+    /**
+     * Runs one tool call with the build's authentication: asks every {@link ToolCallGate} first, then calls the tool,
+     * and masks the secrets known to the request in the result before it goes back to the model.
+     */
     private ToolCallResponseContent executeTool(
-            Tool tool, ToolCallContent toolCall, Authentication authentication, TaskListener listener) {
+            Tool tool,
+            ToolCallContent toolCall,
+            ToolContext context,
+            ModelConversation conversation,
+            DefaultSecretMasker masker) {
+        TaskListener listener = context.listener();
+        Authentication authentication = context.authentication();
         if (!quiet) {
             listener.getLogger()
-                    .println("[AI Synapse] Model called tool '" + tool.getName() + "' as " + authentication.getName()
-                            + " with arguments " + toolCall.getArgumentsPrettyJson());
+                    .println(masker.mask("[AI Synapse] Model called tool '" + tool.getName() + "' as "
+                            + authentication.getName() + " with arguments " + toolCall.getArgumentsPrettyJson()));
         }
         ToolCallResponseContent response;
         try (ACLContext ignored = ACL.as2(authentication)) {
-            response = tool.callTool(toolCall);
+            String denial = checkGates(tool, toolCall, context);
+            if (denial != null) {
+                response = ToolCallResponseContent.error(
+                        toolCall.getToolUseId(), tool, "The tool call was not allowed: " + denial);
+            } else {
+                response = tool.callTool(toolCall, context);
+            }
         }
+        response = new ToolCallResponseContent(
+                response.getToolUseId(),
+                response.isSuccessful(),
+                masker.mask(response.getResponseContent()),
+                response.getCalledTool());
+        // The conversation records the result after this returns, with the secrets the tool added meanwhile
+        conversation.maskSecrets(masker.getSecrets());
         if (!quiet && !response.isSuccessful()) {
             listener.getLogger()
                     .println("[AI Synapse] Tool '" + tool.getName() + "' failed: " + response.getResponseContent());
         }
         return response;
+    }
+
+    /**
+     * @return The reason of the first gate that denies the call, or null when every gate allows it. A gate that fails
+     *     denies the call.
+     */
+    static @Nullable String checkGates(Tool tool, ToolCallContent toolCall, ToolContext context) {
+        for (ToolCallGate gate : ToolCallGate.all()) {
+            GateResult result;
+            try {
+                result = gate.check(tool, toolCall, context);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "the build was aborted while the call waited for a decision";
+            } catch (RuntimeException e) {
+                LOGGER.log(Level.WARNING, "Tool call gate " + gate.getClass().getName() + " failed", e);
+                return "a check that runs before tool calls failed (" + gate.getClass().getSimpleName() + ")";
+            }
+            if (result == null || result.isDenied()) {
+                String reason = result == null ? null : result.getReason();
+                return reason == null ? "denied by " + gate.getClass().getSimpleName() : reason;
+            }
+        }
+        return null;
     }
 
     private static void replaceInput(ModelRequest request, Class<? extends ModelInput> type, ModelInput input) {
