@@ -95,6 +95,8 @@ public final class AiRequestRunner {
     private List<String> skills = List.of();
     /** Inputs such as workspace files to attach after the prompt text. */
     private List<ModelInput> attachments = List.of();
+    /** Decision questions to add after the attachments. */
+    private List<ModelInput> decisions = List.of();
     /** The outputs the response must contain. Text by default. */
     private List<ModelOutputKind<?>> outputs = List.of(OutputTextContent.KIND);
     /**
@@ -246,6 +248,7 @@ public final class AiRequestRunner {
             request.addInput(new InputTextContent(prompt));
         }
         attachments.forEach(request::addInput);
+        decisions.forEach(request::addInput);
         if (systemPrompt != null) {
             replaceInput(request, SystemPromptContent.class, new SystemPromptContent(systemPrompt));
         }
@@ -445,6 +448,11 @@ public final class AiRequestRunner {
             return response.getText();
         }
 
+        /** @return The answers to the request's decision questions, keyed by question name, as plain values */
+        public Map<String, Object> getDecisions() {
+            return DecisionValues.answers(response);
+        }
+
         /**
          * @return The response as plain, serializable values, for returning from a Pipeline step.
          */
@@ -509,6 +517,7 @@ public final class AiRequestRunner {
                                 .sum());
                 result.put("usage", usage);
             }
+            result.put("decisions", getDecisions());
             result.put("model", modelId);
             result.put("conversationId", conversationId.toString());
             return result;
