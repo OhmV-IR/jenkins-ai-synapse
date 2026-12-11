@@ -10,6 +10,7 @@ import dev.ohmvir.plugins.jenkinsaisynapse.api.models.ModelInputType;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.models.ModelOutputType;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.models.ModelRegistry;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.models.RegisteredModel;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.output.DecisionAnswer;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.ModelOutput;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.ModelOutputKind;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.ModelResponse;
@@ -18,6 +19,7 @@ import dev.ohmvir.plugins.jenkinsaisynapse.api.skills.ReadSkillFileTool;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.skills.SkillData;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.Tool;
 import dev.ohmvir.plugins.jenkinsaisynapse.configuration.RequestsConfiguration;
+import dev.ohmvir.plugins.jenkinsaisynapse.utils.DecisionUtils;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -178,6 +180,17 @@ public class ModelRequest {
     }
 
     /**
+     * @return The decision questions in this request, in the order they were added. A model with
+     *     {@link ModelCapability#DECISIONS} answers each of them with a {@link DecisionAnswer} of the same name.
+     */
+    public List<DecisionQuestion> getDecisionQuestions() {
+        return modelInputs.stream()
+                .filter(DecisionQuestion.class::isInstance)
+                .map(DecisionQuestion.class::cast)
+                .toList();
+    }
+
+    /**
      * Converts attached skills to a system prompt and a skill-file tool that serves only those skills. This prepares a
      * fresh request before model selection. Calling it again once the skills are expanded has no effect.
      */
@@ -295,6 +308,12 @@ public class ModelRequest {
         Objects.requireNonNull(listener, "listener");
         Objects.requireNonNull(toolExecutor, "toolExecutor");
         expandSkills();
+        List<DecisionQuestion> questions = getDecisionQuestions();
+        Set<String> duplicateNames = DecisionUtils.findDuplicateNames(questions);
+        if (!duplicateNames.isEmpty()) {
+            throw new ModelRequestException("Each decision question needs its own name, but more than one is named "
+                    + duplicateNames.stream().map(name -> "'" + name + "'").collect(Collectors.joining(", ")));
+        }
         ModelClient client = model.createClient();
         if (client == null) {
             throw new ModelRequestException("No client is available for model " + model.getModelId());
@@ -370,6 +389,17 @@ public class ModelRequest {
         if (missingOutput.isPresent()) {
             throw new ModelRequestException("Model " + model.getModelId() + " did not produce requested output "
                     + missingOutput.get().type().getName());
+        }
+        if (!questions.isEmpty()) {
+            List<DecisionAnswer> answers = outputs.stream()
+                    .filter(DecisionAnswer.class::isInstance)
+                    .map(DecisionAnswer.class::cast)
+                    .toList();
+            List<String> problems = DecisionUtils.findAnswerProblems(questions, answers);
+            if (!problems.isEmpty()) {
+                throw new ModelRequestException("Model " + model.getModelId()
+                        + " did not answer the decision questions correctly: " + String.join("; ", problems));
+            }
         }
         return new ModelResponse(outputs);
     }

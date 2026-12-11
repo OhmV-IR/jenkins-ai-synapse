@@ -2,12 +2,14 @@ package dev.ohmvir.plugins.jenkinsaisynapse.steps;
 
 import dev.ohmvir.plugins.jenkinsaisynapse.api.client.ModelRequestListener;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.input.ToolCallResponseContent;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.output.DecisionAnswer;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.FinishReasonContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.ModelOutput;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputTextContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.ThinkingContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.TokenUtilizationContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.ToolCallContent;
+import dev.ohmvir.plugins.jenkinsaisynapse.utils.DecisionUtils;
 import java.io.PrintStream;
 import java.util.List;
 
@@ -54,6 +56,7 @@ final class BuildLogListener implements ModelRequestListener {
                             + usage.getOutputTokensUsed() + " output, " + usage.getCachedTokensUsed() + " cached");
                 case FinishReasonContent finishReason ->
                     logger.println("[AI] Finish reason: " + finishReason.getReason());
+                case DecisionAnswer answer -> logger.println("[AI] Decision " + DecisionUtils.describeAnswer(answer));
                 default -> logger.println("[AI] Received " + output.getClass().getSimpleName());
             }
         }
