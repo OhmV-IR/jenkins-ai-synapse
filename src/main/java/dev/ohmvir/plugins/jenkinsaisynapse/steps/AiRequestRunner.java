@@ -87,7 +87,8 @@ public final class AiRequestRunner {
                     + " tool call the model makes has full administrator rights. The model's choices can be"
                     + " influenced by untrusted content in the prompt, such as pull request diffs, issue text or"
                     + " build logs. Configure the Authorize Project plugin (or another QueueItemAuthenticator) so"
-                    + " that builds run as a limited user.";
+                    + " that builds run as a limited user. Tools that change things outside the build are refused"
+                    + " in builds that run as SYSTEM unless an administrator allows them.";
 
     private @Nullable String prompt;
     private @Nullable String promptId;
