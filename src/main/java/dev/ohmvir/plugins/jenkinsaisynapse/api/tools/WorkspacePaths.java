@@ -31,9 +31,10 @@ public final class WorkspacePaths {
      *
      * <p>Absolute paths ({@code /etc/passwd}, {@code C:\x}, {@code \\server\share}), empty paths and {@code ..}
      * segments that leave the workspace are refused before anything is sent to the agent. {@code .} is the workspace
-     * itself, and both {@code /} and {@code \} separate segments. The path is then checked on the agent, where the
-     * existing part of it is resolved to its real location, so that a symbolic link inside the workspace that points
-     * outside it is refused too. The path does not have to exist.
+     * itself, and both {@code /} and {@code \} separate segments. The path is then checked on the agent with
+     * {@link FilePath#isDescendant(String)}, which resolves the real location of the part of the path that exists, so
+     * that a symbolic link inside the workspace that points outside it (or a broken one) is refused too. The path does
+     * not have to exist, so tools can resolve files they are about to create.
      *
      * @param workspace The workspace, usually {@link ToolContext#requireWorkspace()}
      * @param relativePath The path the model gave
@@ -98,9 +99,11 @@ public final class WorkspacePaths {
     }
 
     /**
-     * Runs on the agent: tells whether the real location of a normalized relative path is inside the real location
-     * of the workspace. The part of the path that exists is resolved with {@link Path#toRealPath}, which follows
-     * every symbolic link in it; the rest cannot contain links because it does not exist.
+     * Runs on the agent: tells whether a normalized relative path stays inside the workspace once symbolic links are
+     * followed. {@link FilePath#isDescendant(String)} does the check, on the deepest part of the path that exists: it
+     * resolves real paths, so a link inside the workspace that points outside it is refused, and so is a broken link,
+     * whose target could be created outside the workspace. The rest of the path does not exist yet, so it can't
+     * contain links. A path of which nothing exists is inside.
      */
     private static final class IsInside extends MasterToSlaveFileCallable<Boolean> {
         @Serial
@@ -113,44 +116,37 @@ public final class WorkspacePaths {
         }
 
         @Override
-        public Boolean invoke(File workspace, VirtualChannel channel) throws IOException {
+        public Boolean invoke(File workspace, VirtualChannel channel) throws IOException, InterruptedException {
             if (new File(relativePath).isAbsolute()) {
                 return false;
             }
-            Path root = workspace.toPath().toAbsolutePath().normalize();
-            Path realRoot = realLocation(root);
-            Path realTarget = realLocation(root.resolve(relativePath).normalize());
-            return realRoot != null && realTarget != null && realTarget.startsWith(realRoot);
+            String existing = deepestExistingPart(workspace.toPath(), relativePath);
+            if (existing.isEmpty()) {
+                return true;
+            }
+            return new FilePath(workspace).isDescendant(existing);
         }
     }
 
     /**
-     * @return The real location of a path whose ending may not exist: the deepest existing ancestor (a link counts as
-     *     existing even if it is broken) resolved with {@link Path#toRealPath}, followed by the rest. Null if that
-     *     ancestor can't be resolved, for example a broken link, whose target could be created outside the workspace.
+     * @param root The workspace
+     * @param relativePath A normalized relative path, with {@code /} between segments
+     * @return The longest leading part of the path that exists, counting a symbolic link as existing even when it is
+     *     broken, or an empty string when not even its first segment exists
      */
-    static @Nullable Path realLocation(Path path) {
-        Path existing = path;
-        List<Path> missing = new ArrayList<>();
-        while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
-            Path name = existing.getFileName();
-            if (name != null) {
-                missing.add(0, name);
+    static String deepestExistingPart(Path root, String relativePath) {
+        List<String> existing = new ArrayList<>();
+        Path current = root;
+        for (String segment : relativePath.split("/")) {
+            if (segment.isEmpty()) {
+                continue;
             }
-            existing = existing.getParent();
+            current = current.resolve(segment);
+            if (!Files.exists(current, LinkOption.NOFOLLOW_LINKS)) {
+                break;
+            }
+            existing.add(segment);
         }
-        if (existing == null) {
-            return path;
-        }
-        Path real;
-        try {
-            real = existing.toRealPath();
-        } catch (IOException e) {
-            return null;
-        }
-        for (Path name : missing) {
-            real = real.resolve(name.toString());
-        }
-        return real;
+        return String.join("/", existing);
     }
 }

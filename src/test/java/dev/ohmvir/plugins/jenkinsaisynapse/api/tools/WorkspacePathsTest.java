@@ -26,12 +26,14 @@ public class WorkspacePathsTest {
     @Test
     public void normalNestedPathsResolveInside() throws Exception {
         FilePath workspace = workspace();
-        assertEquals(workspace.child("src/main/App.java"), WorkspacePaths.resolveInside(workspace, "src/main/App.java"));
+        assertEquals(
+                workspace.child("src/main/App.java"), WorkspacePaths.resolveInside(workspace, "src/main/App.java"));
         assertEquals(workspace.child("src/App.java"), WorkspacePaths.resolveInside(workspace, "./src/./App.java"));
         assertEquals(workspace.child("b"), WorkspacePaths.resolveInside(workspace, "a/../b"));
         assertEquals(workspace.child("a/b"), WorkspacePaths.resolveInside(workspace, "a\\b"));
         assertEquals(workspace, WorkspacePaths.resolveInside(workspace, "."));
-        assertEquals(workspace.child("not/there/yet.txt"), WorkspacePaths.resolveInside(workspace, "not/there/yet.txt"));
+        assertEquals(
+                workspace.child("not/there/yet.txt"), WorkspacePaths.resolveInside(workspace, "not/there/yet.txt"));
     }
 
     @Test
@@ -99,5 +101,17 @@ public class WorkspacePathsTest {
         Path link = Files.createSymbolicLink(temp.resolve("ws-link"), real);
         FilePath workspace = new FilePath(link.toFile());
         assertEquals(workspace.child("a.txt"), WorkspacePaths.resolveInside(workspace, "a.txt"));
+        Files.writeString(real.resolve("b.txt"), "b");
+        assertEquals(workspace.child("b.txt"), WorkspacePaths.resolveInside(workspace, "b.txt"));
+    }
+
+    @Test
+    public void onlyTheExistingPartOfAPathIsCheckedOnDisk() throws Exception {
+        Path root = temp.resolve("parts");
+        Files.createDirectories(root.resolve("a/b"));
+        assertEquals("a/b", WorkspacePaths.deepestExistingPart(root, "a/b/c/d"));
+        assertEquals("a", WorkspacePaths.deepestExistingPart(root, "a/x/b"));
+        assertEquals("", WorkspacePaths.deepestExistingPart(root, "x/a"));
+        assertEquals("", WorkspacePaths.deepestExistingPart(temp.resolve("no-such-workspace"), "a"));
     }
 }
