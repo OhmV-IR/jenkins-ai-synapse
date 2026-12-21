@@ -69,7 +69,7 @@ echo "Used ${review.usage?.outputTokens} output tokens"
 attaches the built-in `read_skill_file` tool. An unknown tool name fails the request.
 
 With `returnDetails: true` the step returns a map with `text`, `thinking`, `toolCalls`, `citations`, `files`,
-`finishReason`, `usage`, `model` and `conversationId`. Other options are `systemPrompt`, `temperature`,
+`decisions`, `finishReason`, `usage`, `model` and `conversationId`. Other options are `systemPrompt`, `temperature`,
 `maxOutputTokens`, `thinkingLevel`, `topP`, `topK`, `stopSequences`, `timeout`, `expandEnvVars` and `quiet`.
 
 Inside a `node` block the step can also attach workspace files and save what the model produces:
@@ -85,6 +85,32 @@ node {
     echo "Saved ${result.files*.path}"
 }
 ```
+
+### Decisions
+
+Decision models answer typed questions about their input with probabilities instead of text. The `decisions` option
+asks them, and only models with the `DECISIONS` capability are used for the request:
+
+```groovy
+def verdict = aiRequest(
+    prompt: diff,
+    decisions: [
+        [name: 'safe', instructions: 'Is this change safe to merge without a review?'],
+        [name: 'risk', options: [[label: 'low', description: 'Cosmetic'],
+                                 [label: 'high', description: 'Touches authentication']]],
+        [name: 'quality', levels: ['Broken', 'Needs work', 'Ready']],
+    ])
+if (verdict.safe.probability > 0.9 && verdict.risk.choice == 'low') {
+    echo "Auto-merging, quality score ${verdict.quality.score}"
+}
+```
+
+A decision with `options` is a choice question, one with `levels` a score question, and any other a yes/no question;
+`type: 'yesNo'`, `'choice'` or `'score'` says so explicitly. A yes/no answer has the `probability` of yes and `yes`,
+a choice answer the `choice`, its `confidence` and the `probabilities` of each option, and a score answer the
+`score`, its `confidence` and the `probabilities` of each level. The step returns the answers keyed by name, or adds
+them as `decisions` with `returnDetails: true`. A request fails when the model leaves a question unanswered or answers
+it with the wrong type of answer.
 
 ### Freestyle
 

@@ -23,6 +23,7 @@ import java.io.Serial;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -53,6 +54,9 @@ import org.kohsuke.stapler.StaplerRequest2;
  *                         skills: ['code-review'], maxSteps: 10, returnDetails: true)
  * echo details.text
  *
+ * def verdict = aiRequest(prompt: diff, decisions: [[name: 'safe', instructions: 'Is this safe to merge unreviewed?']])
+ * if (verdict.safe.yes) { ... }
+ *
  * node {
  *     def review = aiRequest(prompt: 'Describe this screenshot', files: ['screenshot.png'],
  *                            outputTypes: ['text', 'image'], outputDir: 'ai-output', returnDetails: true)
@@ -74,6 +78,7 @@ public class AiRequestStep extends Step {
     private @Nullable Integer topK;
     private List<String> stopSequences = new ArrayList<>();
     private List<String> files = new ArrayList<>();
+    private List<AiDecision> decisions = new ArrayList<>();
     private List<String> outputTypes = new ArrayList<>();
     private @Nullable String outputDir;
     private @Nullable Integer timeout;
@@ -204,8 +209,38 @@ public class AiRequestStep extends Step {
     }
 
     /**
+     * Questions for a model with the {@code DECISIONS} capability to answer about the prompt and files, with
+     * probabilities instead of text. When decisions are set, no text output is required unless {@code outputTypes}
+     * asks for it, and the step returns the answers keyed by question name unless {@code returnDetails} is set.
+     *
+     * @throws IllegalArgumentException If a decision is invalid or two decisions have the same name
+     */
+    @DataBoundSetter
+    public void setDecisions(@Nullable List<AiDecision> decisions) {
+        List<AiDecision> checked = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        if (decisions != null) {
+            for (int i = 0; i < decisions.size(); i++) {
+                AiDecision decision = decisions.get(i);
+                if (decision == null) {
+                    throw new IllegalArgumentException("decisions[" + i + "] is empty, every decision needs a name");
+                }
+                if (!names.add(decision.getName())) {
+                    throw new IllegalArgumentException(
+                            "More than one decision is named '" + decision.getName() + "', each needs its own name");
+                }
+                // Fail when the step is configured rather than when the request is sent
+                decision.toQuestion();
+                checked.add(decision);
+            }
+        }
+        this.decisions = checked;
+    }
+
+    /**
      * The outputs the response must contain, out of {@code text}, {@code image}, {@code audio}, {@code video} and
-     * {@code file}. Only models that can produce all of them are used. Defaults to {@code text}.
+     * {@code file}. Only models that can produce all of them are used. Defaults to {@code text}, or to nothing when
+     * {@code decisions} are set.
      */
     @DataBoundSetter
     public void setOutputTypes(@Nullable List<String> outputTypes) {
@@ -245,7 +280,6 @@ public class AiRequestStep extends Step {
     }
 
     /**
-     * <<<<<<< HEAD
      * The maximum number of times the model may be called, which limits how many rounds of tool calls it can make.
      * The request fails when the model still wants to call tools after that many steps. When not set, the default
      * maximum number of steps from the global configuration (Manage Jenkins &gt; System &gt; AI Requests) applies,
@@ -270,8 +304,8 @@ public class AiRequestStep extends Step {
     }
 
     /**
-     * Return a map with the text, thinking, tool calls, citations, files, finish reason and token usage instead of
-     * only the text.
+     * Return a map with the text, thinking, tool calls, citations, files, decisions, finish reason and token usage
+     * instead of only the text.
      */
     @DataBoundSetter
     public void setReturnDetails(boolean returnDetails) {
@@ -302,6 +336,10 @@ public class AiRequestStep extends Step {
 
     public List<String> getOutputTypes() {
         return Collections.unmodifiableList(outputTypes);
+    }
+
+    public List<AiDecision> getDecisions() {
+        return Collections.unmodifiableList(decisions);
     }
 
     static ModelThinkingLevel parseThinkingLevel(String level) {
@@ -335,10 +373,15 @@ public class AiRequestStep extends Step {
         runner.setTools(List.copyOf(tools));
         runner.setSkills(List.copyOf(skills));
         runner.setAttachments(List.copyOf(attachments));
+        runner.setDecisions(
+                decisions.stream().<ModelInput>map(AiDecision::toQuestion).toList());
         if (!outputTypes.isEmpty()) {
             runner.setOutputs(outputTypes.stream()
                     .<ModelOutputKind<?>>map(OUTPUT_TYPES::get)
                     .toList());
+        } else if (!decisions.isEmpty()) {
+            // A decision model answers with probabilities, so text is only required when asked for
+            runner.setOutputs(List.of());
         }
         runner.setTimeoutSeconds(timeout == null ? 0 : timeout);
         runner.setMaxSteps(maxSteps);
@@ -428,7 +471,7 @@ public class AiRequestStep extends Step {
                                 + " files, set outputDir to save them to the workspace");
             }
             if (!step.isReturnDetails()) {
-                return result.getText();
+                return step.getDecisions().isEmpty() ? result.getText() : result.getDecisions();
             }
             Map<String, Object> details = result.toMap();
             details.put("files", files);

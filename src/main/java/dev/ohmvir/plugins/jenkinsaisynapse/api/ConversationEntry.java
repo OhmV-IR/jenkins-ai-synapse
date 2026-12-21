@@ -1,6 +1,7 @@
 package dev.ohmvir.plugins.jenkinsaisynapse.api;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.input.DecisionQuestion;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.input.InputAudioContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.input.InputFileContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.input.InputImageContent;
@@ -18,6 +19,7 @@ import dev.ohmvir.plugins.jenkinsaisynapse.api.input.ToolCallResponseContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.input.TopKContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.input.TopPContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.CitationContent;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.output.DecisionAnswer;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.FinishReasonContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputAudioContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputFileContent;
@@ -27,6 +29,7 @@ import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputVideoContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.ThinkingContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.TokenUtilizationContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.ToolCallContent;
+import dev.ohmvir.plugins.jenkinsaisynapse.utils.DecisionUtils;
 import java.util.Collection;
 import java.util.List;
 import lombok.AccessLevel;
@@ -127,6 +130,8 @@ public class ConversationEntry {
             case OutputAudioContent c -> entry.setBinary(c.getMimeType(), c.getAudioData());
             case OutputVideoContent c -> entry.setBinary(c.getMimeType(), c.getVideoData());
             case OutputFileContent c -> entry.setBinary(c.getContentType(), c.getFileData());
+            case DecisionQuestion c -> entry.setText(DecisionUtils.describeQuestion(c));
+            case DecisionAnswer c -> entry.setText(DecisionUtils.describeAnswer(c));
             default -> {}
         }
         entry.secrets = null;

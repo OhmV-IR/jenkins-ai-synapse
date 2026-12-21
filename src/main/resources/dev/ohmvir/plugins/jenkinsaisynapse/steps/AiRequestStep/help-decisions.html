@@ -1,0 +1,28 @@
+<div>
+    Questions for a decision model to answer about the prompt and files, with probabilities instead of text. Only
+    models with the <code>DECISIONS</code> capability are used. Each decision is a map with a <code>name</code>, which
+    must be unique, and <code>instructions</code> that say what to decide:
+    <dl>
+        <dt>Yes/no</dt><dd><code>[name: 'safe', instructions: 'Is this change safe to merge?']</code>, optionally with
+            <code>yes</code> and <code>no</code> describing each outcome. The answer has the <code>probability</code>
+            of yes and <code>yes</code>, which is true when yes is at least as likely as no. Compare the probability
+            with your own threshold where a wrong yes or a wrong no costs more.</dd>
+        <dt>Choice</dt><dd><code>[name: 'risk', options: [[label: 'low', description: 'Cosmetic'], [label: 'high',
+            description: 'Touches authentication']]]</code>, with at least two options. The answer has the
+            <code>choice</code>, its <code>confidence</code> and the <code>probabilities</code> of each option.</dd>
+        <dt>Score</dt><dd><code>[name: 'quality', levels: ['Broken', 'Needs work', 'Ready']]</code>, with a
+            description of each level starting at level 0. The answer has the <code>score</code>, which can fall
+            between two levels, its <code>confidence</code> and the <code>probabilities</code> of each level as a
+            list.</dd>
+    </dl>
+    The type follows from the fields, or can be given as <code>type: 'yesNo'</code>, <code>'choice'</code> or
+    <code>'score'</code>. The confidence says how concentrated the model's answer is, not how likely it is to be
+    right. When decisions are set, the model doesn't have to produce text unless <code>outputTypes</code> asks for
+    it, and the step returns a map of the answers keyed by name, or adds it as <code>decisions</code> with
+    <code>returnDetails</code>:
+    <pre>
+def verdict = aiRequest(prompt: diff, decisions: [[name: 'safe', instructions: 'Is this change safe to merge?']])
+if (verdict.safe.probability &gt; 0.9) {
+    echo 'Merging'
+}</pre>
+</div>
