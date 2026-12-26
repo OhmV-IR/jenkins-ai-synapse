@@ -33,8 +33,8 @@ public class WorkspacePathsAgentTest {
         outside.mkdirs();
         outside.child("secret.txt").write("secret", "UTF-8");
         workspace.child("link").symlinkTo(outside.getRemote(), j.createTaskListener());
-        ToolException e = assertThrows(
-                ToolException.class, () -> WorkspacePaths.resolveInside(workspace, "link/secret.txt"));
+        ToolException e =
+                assertThrows(ToolException.class, () -> WorkspacePaths.resolveInside(workspace, "link/secret.txt"));
         assertTrue(e.getMessage().contains("symbolic link"), e.getMessage());
     }
 }

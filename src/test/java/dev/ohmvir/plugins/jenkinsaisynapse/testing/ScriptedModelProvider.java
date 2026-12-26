@@ -92,8 +92,7 @@ public class ScriptedModelProvider extends ModelProvider<ScriptedModelProvider.S
         ScriptedModelProvider provider = new ScriptedModelProvider(Arrays.asList(steps));
         ScriptedModelConfiguration configuration;
         try {
-            configuration =
-                    new ScriptedModelConfiguration(modelId.substring(0, colon), modelId.substring(colon + 1));
+            configuration = new ScriptedModelConfiguration(modelId.substring(0, colon), modelId.substring(colon + 1));
         } catch (Descriptor.FormException e) {
             throw new IllegalArgumentException(e);
         }

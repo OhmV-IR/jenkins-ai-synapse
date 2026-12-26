@@ -90,8 +90,9 @@ public final class BuildLookup {
             case "lastunstable" -> job.getLastUnstableBuild();
             case "lastunsuccessful" -> job.getLastUnsuccessfulBuild();
             case "lastcompleted" -> job.getLastCompletedBuild();
-            default -> throw new ToolException("'" + id + "' is not a build. Use a build number, or one of last,"
-                    + " lastFailed, lastSuccessful, lastStable, lastUnstable, lastUnsuccessful or lastCompleted.");
+            default ->
+                throw new ToolException("'" + id + "' is not a build. Use a build number, or one of last,"
+                        + " lastFailed, lastSuccessful, lastStable, lastUnstable, lastUnsuccessful or lastCompleted.");
         };
     }
 

@@ -51,7 +51,6 @@ public class SecretMaskerTest {
         context.log("logging in with hunter2");
         listener.getLogger().flush();
         assertEquals(
-                "[AI tool demo] logging in with ****" + System.lineSeparator(),
-                bytes.toString(StandardCharsets.UTF_8));
+                "[AI tool demo] logging in with ****" + System.lineSeparator(), bytes.toString(StandardCharsets.UTF_8));
     }
 }

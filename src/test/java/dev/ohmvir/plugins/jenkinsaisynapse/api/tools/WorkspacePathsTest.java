@@ -76,8 +76,8 @@ public class WorkspacePathsTest {
         Files.createSymbolicLink(
                 new File(workspace.getRemote(), "inner").toPath(), new File(workspace.getRemote(), "real").toPath());
 
-        ToolException e = assertThrows(
-                ToolException.class, () -> WorkspacePaths.resolveInside(workspace, "link/secret.txt"));
+        ToolException e =
+                assertThrows(ToolException.class, () -> WorkspacePaths.resolveInside(workspace, "link/secret.txt"));
         assertTrue(e.getMessage().contains("symbolic link"), e.getMessage());
         assertThrows(ToolException.class, () -> WorkspacePaths.resolveInside(workspace, "link"));
         assertThrows(ToolException.class, () -> WorkspacePaths.resolveInside(workspace, "link/new/file.txt"));
@@ -89,8 +89,7 @@ public class WorkspacePathsTest {
     public void brokenSymlinkIsRefused() throws Exception {
         assumeFalse(Functions.isWindows(), "creating symbolic links needs extra rights on Windows");
         FilePath workspace = workspace();
-        Files.createSymbolicLink(
-                new File(workspace.getRemote(), "dangling").toPath(), temp.resolve("does-not-exist"));
+        Files.createSymbolicLink(new File(workspace.getRemote(), "dangling").toPath(), temp.resolve("does-not-exist"));
         assertThrows(ToolException.class, () -> WorkspacePaths.resolveInside(workspace, "dangling"));
     }
 

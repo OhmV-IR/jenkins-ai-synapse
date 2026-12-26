@@ -24,8 +24,7 @@ public abstract class ToolCallGate implements ExtensionPoint {
      * @return {@link GateResult#allow()} or {@link GateResult#deny(String)}
      * @throws InterruptedException If the build is aborted while the gate waits
      */
-    public abstract GateResult check(Tool tool, ToolCallContent call, ToolContext context)
-            throws InterruptedException;
+    public abstract GateResult check(Tool tool, ToolCallContent call, ToolContext context) throws InterruptedException;
 
     /** @return All registered gates, in extension order. */
     public static ExtensionList<ToolCallGate> all() {

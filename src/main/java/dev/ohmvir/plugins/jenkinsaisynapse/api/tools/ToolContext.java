@@ -46,8 +46,7 @@ public final class ToolContext {
         this.environment = builder.environment;
         this.computer = builder.computer;
         this.listener = builder.listener == null ? TaskListener.NULL : builder.listener;
-        this.authentication =
-                builder.authentication == null ? Jenkins.getAuthentication2() : builder.authentication;
+        this.authentication = builder.authentication == null ? Jenkins.getAuthentication2() : builder.authentication;
         this.masker = builder.masker == null ? SecretMasker.create() : builder.masker;
         this.conversationId = builder.conversationId == null ? UUID.randomUUID() : builder.conversationId;
         this.attributes = attributes;

@@ -265,10 +265,7 @@ public final class ToolProcess {
             }
             Duration duration = Duration.ofNanos(System.nanoTime() - start);
             String text = ToolOutput.cutChars(
-                    output.text(),
-                    maxChars > 0 ? maxChars : ToolOutput.defaultMaxChars(),
-                    headLines,
-                    tailLines);
+                    output.text(), maxChars > 0 ? maxChars : ToolOutput.defaultMaxChars(), headLines, tailLines);
             if (timedOut.get() && logOutput) {
                 log.println(logPrefix + "Killed after the timeout of " + timeout.toSeconds() + " seconds");
             }
@@ -330,7 +327,9 @@ public final class ToolProcess {
                     .append(String.format(Locale.ROOT, "%,d", lineCount))
                     .append(lineCount == 1 ? " line" : " lines");
             if (omittedLines > 0) {
-                out.append(", ").append(String.format(Locale.ROOT, "%,d", omittedLines)).append(" left out");
+                out.append(", ")
+                        .append(String.format(Locale.ROOT, "%,d", omittedLines))
+                        .append(" left out");
             }
             out.append(") ---\n");
             out.append(output);

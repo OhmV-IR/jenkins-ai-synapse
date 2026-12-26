@@ -115,7 +115,8 @@ public class ToolContextPipelineTest {
         assertNotNull(result);
         assertTrue(result.isSuccessful(), result.getResponseContent());
         assertTrue(
-                result.getResponseContent().contains("workspace=" + b.getWorkspace().getRemote()),
+                result.getResponseContent()
+                        .contains("workspace=" + b.getWorkspace().getRemote()),
                 result.getResponseContent());
         assertTrue(result.getResponseContent().contains("launcher=true"), result.getResponseContent());
     }
@@ -151,8 +152,7 @@ public class ToolContextPipelineTest {
         ToolCallResponseContent result = model.getToolResult("context_probe");
         assertNotNull(result);
         assertFalse(result.isSuccessful());
-        assertEquals(
-                "The tool call was not allowed: probes are not allowed today", result.getResponseContent());
+        assertEquals("The tool call was not allowed: probes are not allowed today", result.getResponseContent());
         j.assertLogNotContains("[AI tool context_probe] probing", b);
     }
 

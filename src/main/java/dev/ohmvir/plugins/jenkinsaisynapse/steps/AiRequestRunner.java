@@ -444,7 +444,8 @@ public final class AiRequestRunner {
                 return "the build was aborted while the call waited for a decision";
             } catch (RuntimeException e) {
                 LOGGER.log(Level.WARNING, "Tool call gate " + gate.getClass().getName() + " failed", e);
-                return "a check that runs before tool calls failed (" + gate.getClass().getSimpleName() + ")";
+                return "a check that runs before tool calls failed ("
+                        + gate.getClass().getSimpleName() + ")";
             }
             if (result == null || result.isDenied()) {
                 String reason = result == null ? null : result.getReason();
