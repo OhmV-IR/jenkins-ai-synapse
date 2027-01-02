@@ -44,6 +44,90 @@ therefore make a tool do anything it can do as `SYSTEM`.
 - Only attach the tools a request needs.
 - Tool authors should treat all arguments as untrusted input and check permissions explicitly with
   `Jenkins.get().checkPermission(...)`. Those checks pass under `SYSTEM`. See the `Tool` Javadoc.
+- Tools that change things outside the build (run commands, push, post, trigger or delete) say so with
+  `Tool.isSensitive()`. In a build that runs as `SYSTEM` they are refused, and the model is told why, unless an
+  administrator ticks *Allow sensitive tools in builds that run as SYSTEM* under *Manage Jenkins > System > AI
+  Requests*. That setting is off by default.
+- Other plugins can add a `ToolCallGate` extension, which is asked before every tool call and can allow it, deny it
+  with a reason for the model, or wait for a person to decide. A gate runs in the request, so a model that was talked
+  into misusing a tool can't skip it.
+- Secret values that a tool binds are masked (`****`) in what goes back to the model, in the build log and in the
+  recorded conversation, together with the build's own credentials. Tool output is capped at *Maximum tool output*
+  characters (50,000 by default), keeping its first and last lines.
+
+## Tools that use the build
+
+A tool method may take a `ToolContext` as its first parameter, before its arguments. It then sees the calling build:
+its run, workspace and launcher, environment, node, build log and authentication. Outside a `node` block there is no
+workspace, launcher or node, and those parts are `null`; `requireWorkspace()`, `requireLauncher()` and `requireRun()`
+return them or fail with a message that tells the model what went wrong. Tools without a `ToolContext` parameter keep
+working unchanged.
+
+```java
+@Extension
+public class CountLinesTool extends Tool {
+    public CountLinesTool() throws NoSuchMethodException {}
+
+    @Override public String getName() { return "count_lines"; }
+    @Override public String getDescription() { return "Counts the lines of a file in the workspace"; }
+    @Override public List<ToolArgumentDescription> getArguments() {
+        return List.of(new ToolArgumentDescription("path", String.class, "File relative to the workspace", true));
+    }
+
+    public String count_lines(ToolContext ctx, String path) throws ToolException, IOException, InterruptedException {
+        FilePath file = WorkspacePaths.resolveInside(ctx.requireWorkspace(), path);
+        if (!file.exists()) {
+            throw new ToolException("There is no file " + path + " in the workspace");
+        }
+        ctx.log("counting the lines of " + path);    // "[AI tool count_lines] ..." in the build log, masked
+        return String.valueOf(file.readToString().lines().count());
+    }
+}
+```
+
+The core plugin has the pieces such tools share, in `dev.ohmvir.plugins.jenkinsaisynapse.api.tools`:
+
+- `ToolException`: throw it to fail with a sentence for the model; only its message is sent back.
+- `WorkspacePaths.resolveInside(workspace, path)`: resolves a path the model gave inside the workspace. Absolute
+  paths, `..` that leaves the workspace and symbolic links that point outside it are refused, checked on the agent.
+- `BuildLookup.resolveJob(ctx, job)` and `BuildLookup.resolveRun(ctx, job, build)`: find a job by full name and a build
+  by number or permalink (`last`, `lastFailed`, `lastSuccessful`, ...), with the build's permissions. Empty names mean
+  the calling build. A job the build can't see gets the same answer as one that doesn't exist.
+- `ctx.masker().addSecret(value)`: call it for every credential value a tool binds, before using it.
+- `ToolOutput.truncate(text, maxChars, headLines, tailLines)` keeps the start and end of long output, and
+  `ToolOutput.untrusted(source, text)` wraps text from outside (pull request bodies, logs, issue text) so that the model
+  treats it as data.
+- `ToolProcess.on(ctx)` runs a program on the build's agent: a fixed argument list without a shell, a timeout, kill on
+  abort, masked output in the build log, and a bounded result. `ToolProcess.on(launcher, dir, listener)` does the same
+  without a build, for example in a tool installer.
+- `Tool.isSensitive()` and `ToolCallGate`, see the security model above.
+
+Code that runs on an agent goes through a `MasterToSlaveFileCallable` or `MasterToSlaveCallable`, never a plain
+`Callable`. A `ToolContext` is only valid during the call: don't keep it in a field.
+
+### Testing tool plugins
+
+The core plugin publishes a `tests` jar with `ScriptedModelProvider`, a fake model that answers with scripted tool
+calls and then text, and records the tool results it got. Tests then run a real Pipeline through the real request path
+(permissions, gates and masking) without a real model:
+
+```xml
+<dependency>
+  <groupId>dev.ohmvir.plugins</groupId>
+  <artifactId>jenkinsaisynapse</artifactId>
+  <version>VERSION</version>
+  <classifier>tests</classifier>
+  <scope>test</scope>
+</dependency>
+```
+
+```java
+ScriptedModelProvider model = ScriptedModelProvider.install(j, "scripted:test",
+        step(toolCall("count_lines", Map.of("path", "README.md"))),
+        step(text("done")));
+// run a Pipeline with aiRequest(prompt: '...', model: 'scripted:test', tools: ['count_lines']) inside node { }
+assertTrue(model.getToolResult("count_lines").isSuccessful());
+```
 
 ## Using models in jobs
 

@@ -12,6 +12,8 @@ import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputAudioContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputFileContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputImageContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputVideoContent;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.ToolException;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.WorkspacePaths;
 import dev.ohmvir.plugins.jenkinsaisynapse.utils.FileDownloadUtils;
 import hudson.AbortException;
 import hudson.FilePath;
@@ -404,18 +406,33 @@ final class WorkspaceFiles {
 
     /**
      * Checks that an output directory, as returned by {@link #normalizeDirectory}, stays inside the workspace: it must
-     * not contain {@code ..} segments, and an absolute path must be below the workspace. An empty directory is the
-     * workspace itself.
+     * not contain {@code ..} segments, an absolute path must be below the workspace, and it must not lead outside the
+     * workspace through a symbolic link, which {@link WorkspacePaths#resolveInside} checks on the agent. An empty
+     * directory is the workspace itself.
      *
      * @throws AbortException If the directory is outside the workspace
      */
-    static void requireInsideWorkspace(FilePath workspace, String directory) throws AbortException {
+    static void requireInsideWorkspace(FilePath workspace, String directory) throws IOException, InterruptedException {
         String path = directory.replace('\\', '/');
         boolean escapes = Arrays.asList(path.split("/")).contains("..");
         boolean absolute = path.startsWith("/") || WINDOWS_DRIVE.matcher(path).matches();
+        String relative = path;
         if (!escapes && absolute) {
             String root = normalizeDirectory(workspace.getRemote()).replace('\\', '/');
-            escapes = !path.startsWith(root + "/") && !path.equals(root);
+            if (path.equals(root)) {
+                relative = "";
+            } else if (path.startsWith(root + "/")) {
+                relative = path.substring(root.length() + 1);
+            } else {
+                escapes = true;
+            }
+        }
+        if (!escapes && !relative.isEmpty()) {
+            try {
+                WorkspacePaths.resolveInside(workspace, relative);
+            } catch (ToolException e) {
+                escapes = true;
+            }
         }
         if (escapes) {
             throw new AbortException("outputDir must be a path inside the workspace: " + directory);

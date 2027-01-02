@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.ohmvir.plugins.jenkinsaisynapse.api.input.ModelRequest;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.ToolOutput;
 import dev.ohmvir.plugins.jenkinsaisynapse.configuration.PromptsConfiguration;
 import dev.ohmvir.plugins.jenkinsaisynapse.configuration.RequestsConfiguration;
 import dev.ohmvir.plugins.jenkinsaisynapse.configuration.SkillsConfiguration;
@@ -164,6 +165,31 @@ public class GlobalConfigurationTest {
                 """);
         assertEquals(25, new RequestsConfiguration().getMaxSteps());
         Files.deleteIfExists(file.toPath());
+    }
+
+    @Test
+    public void maxToolOutputCharsDefaultsTo50000AndIsValidated(JenkinsRule j) {
+        RequestsConfiguration config = RequestsConfiguration.get();
+        assertEquals(50_000, config.getMaxToolOutputChars());
+        assertEquals(50_000, ToolOutput.defaultMaxChars());
+        assertThrows(IllegalArgumentException.class, () -> config.setMaxToolOutputChars(0));
+        assertEquals(50_000, config.getMaxToolOutputChars());
+        assertEquals(FormValidation.Kind.OK, config.doCheckMaxToolOutputChars("1000").kind);
+        assertEquals(FormValidation.Kind.ERROR, config.doCheckMaxToolOutputChars("0").kind);
+        assertEquals(FormValidation.Kind.ERROR, config.doCheckMaxToolOutputChars("").kind);
+        assertEquals(FormValidation.Kind.ERROR, config.doCheckMaxToolOutputChars("lots").kind);
+        assertFalse(config.isAllowSensitiveToolsAsSystem());
+    }
+
+    @Test
+    public void maxToolOutputCharsIsPersistedAndUsedByTruncate(JenkinsRule j) throws Exception {
+        RequestsConfiguration config = RequestsConfiguration.get();
+        config.setMaxToolOutputChars(100);
+        assertEquals(100, new RequestsConfiguration().getMaxToolOutputChars());
+        assertTrue(ToolOutput.truncate("z".repeat(500), 0, 0, 0).length() <= 100);
+        j.configRoundtrip();
+        assertEquals(100, RequestsConfiguration.get().getMaxToolOutputChars());
+        assertFalse(RequestsConfiguration.get().isAllowSensitiveToolsAsSystem());
     }
 
     private static List<String> promptIds(PromptsConfiguration config) {

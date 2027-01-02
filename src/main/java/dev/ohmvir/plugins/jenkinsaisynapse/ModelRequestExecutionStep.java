@@ -1,11 +1,14 @@
 package dev.ohmvir.plugins.jenkinsaisynapse;
 
+import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.ToolContext;
 import dev.ohmvir.plugins.jenkinsaisynapse.steps.AiRequestRunner;
 import dev.ohmvir.plugins.jenkinsaisynapse.steps.EnvVarExpansion;
 import dev.ohmvir.plugins.jenkinsaisynapse.utils.SecretsUtils;
 import hudson.AbortException;
 import hudson.EnvVars;
 import hudson.Extension;
+import hudson.FilePath;
+import hudson.Launcher;
 import hudson.Util;
 import hudson.model.AbstractProject;
 import hudson.model.Item;
@@ -95,13 +98,21 @@ public class ModelRequestExecutionStep extends Builder implements SimpleBuildSte
         this.quiet = quiet;
     }
 
+    /**
+     * Freestyle builds always have a workspace, which tools that use the build need.
+     */
     @Override
     public boolean requiresWorkspace() {
-        return false;
+        return true;
     }
 
     @Override
-    public void perform(@NonNull Run<?, ?> run, @NonNull EnvVars env, @NonNull TaskListener listener)
+    public void perform(
+            @NonNull Run<?, ?> run,
+            @NonNull FilePath workspace,
+            @NonNull EnvVars env,
+            @NonNull Launcher launcher,
+            @NonNull TaskListener listener)
             throws InterruptedException, IOException {
         AiRequestRunner runner = new AiRequestRunner();
         runner.setPrompt(EnvVarExpansion.expand(env, prompt));
@@ -114,7 +125,14 @@ public class ModelRequestExecutionStep extends Builder implements SimpleBuildSte
         runner.setSkills(splitNames(EnvVarExpansion.expand(env, skills)));
         runner.setQuiet(quiet);
         runner.setSecrets(SecretsUtils.getBuildSecrets(run, env));
-        AiRequestRunner.Result result = runner.execute(run, listener);
+        AiRequestRunner.Result result = runner.execute(
+                run,
+                listener,
+                ToolContext.builder()
+                        .workspace(workspace)
+                        .launcher(launcher)
+                        .computer(workspace.toComputer())
+                        .environment(env));
         if (quiet) {
             listener.getLogger().println(result.getText());
         }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?jelly escape-by-default='true'?>
+<!--
+  Edited on its own management page, so it shows nothing on the System page. The page still has to exist: without
+  it, the System page fails to include it and stops rendering the sections after it.
+-->
+<j:jelly xmlns:j="jelly:core"/>

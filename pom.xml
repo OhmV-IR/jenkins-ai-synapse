@@ -39,7 +39,7 @@
   </scm>
 
   <properties>
-    <revision>1.15</revision>
+    <revision>1.16</revision>
     <changelist>-SNAPSHOT</changelist>
     <!-- https://www.jenkins.io/doc/developer/plugin-development/choosing-jenkins-baseline/ -->
     <jenkins.baseline>2.555</jenkins.baseline>
@@ -154,6 +154,29 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
+      </plugin>
+      <!--
+        Publishes jenkinsaisynapse-<version>-tests.jar with ScriptedModelProvider, for the tests of tool plugins.
+        Its own execution id, with skip set, so that the parent POM's test-jar execution (skipped by its no-test-jar
+        property) can't turn it off or attach a second copy.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>publish-test-fixtures</id>
+            <goals>
+              <goal>test-jar</goal>
+            </goals>
+            <configuration>
+              <skip>false</skip>
+              <includes>
+                <include>dev/ohmvir/plugins/jenkinsaisynapse/testing/**</include>
+              </includes>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>

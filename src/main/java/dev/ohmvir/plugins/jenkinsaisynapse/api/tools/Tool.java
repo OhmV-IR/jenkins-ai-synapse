@@ -29,6 +29,41 @@ import org.jspecify.annotations.Nullable;
  * getName() should then match this method name
  * and getArguments() should match your arguments (in order).
  *
+ * <h2>Tools that use the build</h2>
+ * A tool method may take a {@link ToolContext} as its <em>first</em> parameter, before the arguments listed by
+ * {@link #getArguments()}. It then receives the calling build's run, workspace, launcher, environment, node and log,
+ * with {@code null} for the parts that don't exist (for example no workspace outside a {@code node} block):
+ * <pre>{@code
+ * @Extension
+ * public class CountLinesTool extends Tool {
+ *     public CountLinesTool() throws NoSuchMethodException {}
+ *
+ *     public String getName() { return "count_lines"; }
+ *     public String getDescription() { return "Counts the lines of a workspace file"; }
+ *     public List<ToolArgumentDescription> getArguments() {
+ *         return List.of(new ToolArgumentDescription("path", String.class, "File relative to the workspace", true));
+ *     }
+ *
+ *     public String count_lines(ToolContext ctx, String path)
+ *             throws ToolException, IOException, InterruptedException {
+ *         FilePath file = WorkspacePaths.resolveInside(ctx.requireWorkspace(), path);
+ *         if (!file.exists()) {
+ *             throw new ToolException("No file " + path + " in the workspace");
+ *         }
+ *         ctx.log("counting lines of " + path);
+ *         return String.valueOf(file.readToString().lines().count());
+ *     }
+ * }
+ * }</pre>
+ * Throw {@link ToolException} to fail with a message the model can act on: only its message is sent back. Tools
+ * without a {@code ToolContext} parameter keep working unchanged.
+ *
+ * <p>Any code that runs on an agent must go through a {@link jenkins.MasterToSlaveFileCallable} or
+ * {@link jenkins.security.MasterToSlaveCallable}, never a plain {@code Callable}. Resolve every path the model gives
+ * with {@link WorkspacePaths#resolveInside}, bound output with {@link ToolOutput#truncate}, wrap text from outside
+ * sources with {@link ToolOutput#untrusted}, add every credential value to {@link ToolContext#masker()}, and run
+ * programs with {@link ToolProcess}.
+ *
  * <h2>Security model</h2>
  * A tool runs with the authentication of the build that made the request, and the model decides when to call it.
  * That authentication is {@link hudson.security.ACL#SYSTEM2} (full administrator rights) unless the Authorize Project
@@ -37,22 +72,56 @@ import org.jspecify.annotations.Nullable;
  * the prompt such as pull request diffs, issue text or build logs (prompt injection). Treat every argument as untrusted
  * input, do the least that the tool is for, and check permissions explicitly, for example with
  * {@code Jenkins.get().checkPermission(...)} or {@code item.checkPermission(...)}, instead of relying on the
- * caller being limited. Under {@code SYSTEM2} those checks pass, so a tool that is dangerous should not be offered to
- * builds that run as SYSTEM. The build log warns when tools are attached to a request that runs as SYSTEM.
+ * caller being limited. Under {@code SYSTEM2} those checks pass, so a tool that changes things outside the build must
+ * return {@code true} from {@link #isSensitive()}: such tools are refused in builds that run as SYSTEM unless an
+ * administrator allows it. Every {@link ToolCallGate} is consulted before each call.
  */
 public abstract class Tool implements Describable<Tool>, ExtensionPoint {
     private final Method toolMethod;
+    private final boolean takesContext;
     private final Logger logger;
 
+    /**
+     * Finds the tool method: first one named {@link #getName()} with a leading {@link ToolContext} parameter followed
+     * by the argument types, then one with only the argument types.
+     *
+     * @throws NoSuchMethodException If the class has neither
+     */
     public Tool() throws NoSuchMethodException {
         logger = Logger.getLogger(getClass().getName());
-        toolMethod = getClass()
-                .getMethod(
-                        getName(),
-                        getArguments().stream()
-                                .map(ToolArgumentDescription::getType)
-                                .toList()
-                                .toArray(new Class<?>[0]));
+        Class<?>[] argTypes =
+                getArguments().stream().map(ToolArgumentDescription::getType).toArray(Class<?>[]::new);
+        Class<?>[] withContextTypes = new Class<?>[argTypes.length + 1];
+        withContextTypes[0] = ToolContext.class;
+        System.arraycopy(argTypes, 0, withContextTypes, 1, argTypes.length);
+        Method withContext = findMethod(getName(), withContextTypes);
+        toolMethod = withContext != null ? withContext : getClass().getMethod(getName(), argTypes);
+        takesContext = withContext != null;
+    }
+
+    private @Nullable Method findMethod(String name, Class<?>[] parameterTypes) {
+        try {
+            return getClass().getMethod(name, parameterTypes);
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
+
+    /**
+     * @return Whether the tool method takes a {@link ToolContext} as its first parameter
+     */
+    public final boolean takesContext() {
+        return takesContext;
+    }
+
+    /**
+     * Tools that change things outside the build (push, post, trigger, delete, run commands) return true. They are
+     * refused in builds that run as SYSTEM unless an administrator allows it, and approval gates can single them out.
+     *
+     * @return Whether the tool is sensitive, false by default
+     */
+    public boolean isSensitive() {
+        return false;
     }
 
     /**
@@ -72,13 +141,24 @@ public abstract class Tool implements Describable<Tool>, ExtensionPoint {
     public abstract List<ToolArgumentDescription> getArguments();
 
     /**
-     * Validates the model supplied arguments against {@link #getArguments()} and invokes the tool method.
-     * Never throws: any failure (missing or mistyped argument, exception in the tool) is returned as an unsuccessful
-     * response so that it can be reported back to the model.
-     * @param toolCall The model's call to this tool
-     * @return The tool output, or an unsuccessful response describing why the call failed
+     * Same as {@link #callTool(ToolCallContent, ToolContext)} with {@link ToolContext#none()}, for callers that have
+     * no build.
      */
     public ToolCallResponseContent callTool(ToolCallContent toolCall) {
+        return callTool(toolCall, ToolContext.none());
+    }
+
+    /**
+     * Validates the model supplied arguments against {@link #getArguments()} and invokes the tool method, passing the
+     * context first when the method takes one.
+     * Never throws: any failure (missing or mistyped argument, exception in the tool) is returned as an unsuccessful
+     * response so that it can be reported back to the model. A {@link ToolException} is returned with only its
+     * message.
+     * @param toolCall The model's call to this tool
+     * @param context The calling build, see {@link ToolContext}
+     * @return The tool output, or an unsuccessful response describing why the call failed
+     */
+    public ToolCallResponseContent callTool(ToolCallContent toolCall, ToolContext context) {
         String toolUseId = toolCall.getToolUseId();
         JsonNode toolCallParameters = toolCall.getToolArguments();
         if (toolCallParameters == null || toolCallParameters.isNull() || toolCallParameters.isMissingNode()) {
@@ -99,7 +179,11 @@ public abstract class Tool implements Describable<Tool>, ExtensionPoint {
             }
         }
 
-        Object[] values = new Object[arguments.size()];
+        int offset = takesContext ? 1 : 0;
+        Object[] values = new Object[arguments.size() + offset];
+        if (takesContext) {
+            values[0] = (context == null ? ToolContext.none() : context).forTool(getName());
+        }
         for (int i = 0; i < arguments.size(); i++) {
             ToolArgumentDescription argument = arguments.get(i);
             JsonNode jsonArg = toolCallParameters.get(argument.getName());
@@ -108,7 +192,7 @@ public abstract class Tool implements Describable<Tool>, ExtensionPoint {
                     return ToolCallResponseContent.error(
                             toolUseId, this, "Missing required argument '" + argument.getName() + "'.");
                 }
-                values[i] = defaultValue(argument.getType());
+                values[i + offset] = defaultValue(argument.getType());
                 continue;
             }
             Optional<Object> value = convertArgument(jsonArg, argument.getType());
@@ -119,7 +203,7 @@ public abstract class Tool implements Describable<Tool>, ExtensionPoint {
                         "Argument '" + argument.getName() + "' must be of type "
                                 + argument.getType().getSimpleName() + ".");
             }
-            values[i] = value.get();
+            values[i + offset] = value.get();
         }
 
         Object returnValue;
@@ -127,6 +211,16 @@ public abstract class Tool implements Describable<Tool>, ExtensionPoint {
             returnValue = toolMethod.invoke(this, values);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();
+            if (cause instanceof ToolException toolException) {
+                String message = toolException.getMessage();
+                return ToolCallResponseContent.error(
+                        toolUseId, this, message == null ? "Tool " + getName() + " failed." : message);
+            }
+            if (cause instanceof InterruptedException) {
+                // Keep the interruption, so that the request stops instead of calling the model again
+                Thread.currentThread().interrupt();
+                return ToolCallResponseContent.error(toolUseId, this, "Tool " + getName() + " was interrupted.");
+            }
             logger.log(Level.WARNING, "Tool " + getName() + " threw an exception", cause);
             return ToolCallResponseContent.error(
                     toolUseId,

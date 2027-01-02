@@ -8,12 +8,15 @@ import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputFileContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputImageContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputTextContent;
 import dev.ohmvir.plugins.jenkinsaisynapse.api.output.OutputVideoContent;
+import dev.ohmvir.plugins.jenkinsaisynapse.api.tools.ToolContext;
 import dev.ohmvir.plugins.jenkinsaisynapse.utils.SecretsUtils;
 import hudson.AbortException;
 import hudson.EnvVars;
 import hudson.Extension;
 import hudson.FilePath;
+import hudson.Launcher;
 import hudson.Util;
+import hudson.model.Computer;
 import hudson.model.Descriptor;
 import hudson.model.Item;
 import hudson.model.Run;
@@ -419,7 +422,17 @@ public class AiRequestStep extends Step {
             }
             AiRequestRunner runner = step.createRunner(env, attachments);
             runner.setSecrets(SecretsUtils.getBuildSecrets(run, env));
-            AiRequestRunner.Result result = runner.execute(run, listener);
+            // Optional, like the workspace: none of them exist outside node {}, where tools get null
+            Launcher launcher = getContext().get(Launcher.class);
+            Computer computer = getContext().get(Computer.class);
+            AiRequestRunner.Result result = runner.execute(
+                    run,
+                    listener,
+                    ToolContext.builder()
+                            .workspace(workspace)
+                            .launcher(launcher)
+                            .computer(computer)
+                            .environment(env));
             List<Map<String, Object>> files = WorkspaceFiles.saveOutputs(
                     result.getResponse(), outputDir == null ? null : workspace.child(outputDir), outputDir);
             if (!step.isQuiet() && outputDir == null && !files.isEmpty()) {
