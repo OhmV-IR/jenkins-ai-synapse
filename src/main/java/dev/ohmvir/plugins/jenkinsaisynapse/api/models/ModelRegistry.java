@@ -286,7 +286,7 @@ public class ModelRegistry {
     }
 
     /**
-     * Picks the model to run a request on. If the request names a model with {@link ModelRequest#setModelId}, that
+     * Picks the model to run a request on. If the request names a model with {@code ModelRequest.setModelId}, that
      * model is used, and only if it can handle the request. Otherwise the first model in order of preference that can
      * handle the request is used.
      *

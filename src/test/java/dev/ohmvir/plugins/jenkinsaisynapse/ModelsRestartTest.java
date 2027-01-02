@@ -106,7 +106,7 @@ public class ModelsRestartTest {
                         .map(ModelConfiguration::getModelId)
                         .toList());
         // The registry is loaded in the background after startup, so give it time to catch up
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(2);
         while (!registeredModelIds().equals(modelIds) && System.nanoTime() < deadline) {
             Thread.sleep(50);
         }

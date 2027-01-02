@@ -46,18 +46,23 @@ pipeline {
                         allOf {
                             branch 'master'
                             not { buildingTag() }
+                            // A release commit publishes the release instead, in the stage below
+                            not { changelog '.*\\[release\\].*' }
                         }
                     }
                     steps {
-                        withCredentials([usernamePassword(credentialsId: 'maven-central-token',
-                                                          usernameVariable: 'CENTRAL_TOKEN_USERNAME',
-                                                          passwordVariable: 'CENTRAL_TOKEN_PASSWORD')]) {
-                            sh '''
-                                mvn --batch-mode -s .ci/central-settings.xml \
-                                    -Dchangelist="-BUILD-${BUILD_NUMBER}-SNAPSHOT" \
-                                    -DskipTests \
-                                    clean deploy
-                            '''
+                        // A failed snapshot upload marks the build unstable instead of failing it
+                        catchError(buildResult: 'UNSTABLE', stageResult: 'FAILURE') {
+                            withCredentials([usernamePassword(credentialsId: 'maven-central-token',
+                                                              usernameVariable: 'CENTRAL_TOKEN_USERNAME',
+                                                              passwordVariable: 'CENTRAL_TOKEN_PASSWORD')]) {
+                                sh '''
+                                    mvn --batch-mode -s .ci/central-settings.xml \
+                                        -Dchangelist="-BUILD-${BUILD_NUMBER}-SNAPSHOT" \
+                                        -DskipTests \
+                                        clean deploy
+                                '''
+                            }
                         }
                     }
                 }
@@ -66,6 +71,8 @@ pipeline {
 
         stage('Execute Maven Release') {
             when {
+                // Decide before taking an agent, so builds that don't release don't hold one
+                beforeAgent true
                 allOf {
                     branch 'master'
                     not { buildingTag() }

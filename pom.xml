@@ -38,6 +38,22 @@
     <url>https://github.com/${gitHubRepo}</url>
   </scm>
 
+  <!--
+    Replaces the repo.jenkins-ci.org repositories inherited from the Jenkins parent pom, so nothing from this
+    build can be sent there. central-publishing-maven-plugin does the publishing and stands in for maven-deploy-plugin:
+    releases go to the Central Portal and snapshots to the Central snapshots repository.
+  -->
+  <distributionManagement>
+    <repository>
+      <id>central</id>
+      <url>https://central.sonatype.com/api/v1/publisher</url>
+    </repository>
+    <snapshotRepository>
+      <id>central</id>
+      <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+    </snapshotRepository>
+  </distributionManagement>
+
   <properties>
     <revision>1.16</revision>
     <changelist>-SNAPSHOT</changelist>
@@ -194,6 +210,8 @@
         <extensions>true</extensions>
         <configuration>
           <publishingServerId>central</publishingServerId>
+          <!-- Without this, snapshots go to the snapshotRepository inherited from the Jenkins parent pom (repo.jenkins-ci.org) -->
+          <centralSnapshotsUrl>https://central.sonatype.com/repository/maven-snapshots/</centralSnapshotsUrl>
           <autoPublish>true</autoPublish>
           <waitUntil>validated</waitUntil>
         </configuration>
