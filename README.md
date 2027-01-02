@@ -18,7 +18,7 @@ Releases are published to Maven Central:
 <dependency>
   <groupId>dev.ohmvir.plugins</groupId>
   <artifactId>jenkinsaisynapse</artifactId>
-  <version>VERSION</version>
+  <version>1.16</version>
 </dependency>
 ```
 
@@ -115,7 +115,7 @@ calls and then text, and records the tool results it got. Tests then run a real 
 <dependency>
   <groupId>dev.ohmvir.plugins</groupId>
   <artifactId>jenkinsaisynapse</artifactId>
-  <version>VERSION</version>
+  <version>1.16</version>
   <classifier>tests</classifier>
   <scope>test</scope>
 </dependency>
