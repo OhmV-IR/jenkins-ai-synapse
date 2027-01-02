@@ -93,12 +93,14 @@ public class ToolProcessTest {
         FilePath dir = new FilePath(j.jenkins.getRootDir());
         long start = System.nanoTime();
         ToolProcess.Result result = ToolProcess.on(j.createLocalLauncher(), dir, listener)
-                .args(sh("sleep 30"))
+                .args(sh("sleep 600"))
                 .timeout(Duration.ofSeconds(1))
                 .run();
         assertTrue(result.timedOut());
         assertNotEquals(0, result.exitCode());
-        assertTrue(Duration.ofNanos(System.nanoTime() - start).toSeconds() < 20);
+        // Left alone the program would run for 10 minutes; allow a busy agent plenty of time to stop it
+        long seconds = Duration.ofNanos(System.nanoTime() - start).toSeconds();
+        assertTrue(seconds < 120, "stopping the program took " + seconds + " s");
     }
 
     @Test
